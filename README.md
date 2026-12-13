@@ -81,6 +81,28 @@ Contiene todas las banderas rojas sembradas intencionalmente: `curl | bash`, API
 
 ---
 
+## El skill interpreta el contexto
+
+El motor de reglas es regex puro y no distingue entre código ejecutable y texto explicativo. Por eso, cuando se usa como skill en Claude Code, el modelo lee cada línea flagueada antes de emitir el veredicto final, clasificando cada hallazgo como **operativo** (código que se ejecutará) o **documental** (mención en tabla, nota, comentario).
+
+**Ejemplo real — auditando `centinela-analista`:**
+
+El motor devuelve 3 hallazgos con veredicto técnico `PELIGROSO`. Tras leer las líneas:
+
+| Regla | Línea | Fragmento | Clasificación |
+|-------|-------|-----------|---------------|
+| REX-03 ⚠️ | 104 | `\| Curl \| \`curl\` \| \`curl.exe\` \|` | **Documental** — fila de tabla de herramientas. Falso positivo. |
+| EJE-04 🔴 | 150 | `(e.g., \`os.system()\`, rutas hardcodeadas...)` | **Documental** — nota de compatibilidad. Falso positivo. |
+| EJE-03 🔴 | 442 | `subprocess.run(["lspci", "-nn"], ...)` | **Operativo** — ejecuta `lspci` para detectar GPU AMD. Solo lectura de hardware. Benigno. |
+
+URLs detectadas: `rocm.docs.amd.com` y `download.pytorch.org` — documentación oficial.
+
+**Veredicto ajustado: REVISAR** (ningún vector de exfiltración real). Seguro para instalar.
+
+Este paso de contextualización evita falsos positivos frecuentes en skills de seguridad y pentesting, donde las menciones a herramientas como `curl`, `subprocess` o `eval` son parte normal de la documentación.
+
+---
+
 ## Categorías de detección
 
 | Categoría | Qué detecta | Severidades |
