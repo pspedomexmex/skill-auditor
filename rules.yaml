@@ -1,0 +1,347 @@
+# =============================================================================
+# rules.yaml — Reglas de detección para skill-auditor
+# =============================================================================
+# Formato de cada regla:
+#   id:          identificador único (string)
+#   categoria:   red_exfiltracion | secretos | ejecucion_peligrosa |
+#                persistencia_fs | inyeccion_prompt
+#   severidad:   info | warning | critical
+#   patron:      expresión regular (Python re, case-insensitive por defecto)
+#   descripcion: explicación breve de por qué es riesgoso
+#
+# Para agregar reglas nuevas: copia un bloque, ajusta los cinco campos y
+# reinicia el auditor. No es necesario modificar auditor.py.
+# =============================================================================
+
+reglas:
+
+  # ---------------------------------------------------------------------------
+  # CATEGORÍA: red_exfiltracion
+  # Detecta llamadas de red que podrían exfiltrar datos o descargar payloads.
+  # El auditor también extrae URLs/dominios para revisión manual.
+  # ---------------------------------------------------------------------------
+
+  - id: REX-01
+    categoria: red_exfiltracion
+    severidad: critical
+    patron: 'curl\s+.*\|\s*(ba)?sh'
+    descripcion: >
+      Patrón "curl | (ba)sh" — descarga y ejecuta código remoto en la misma
+      línea, técnica clásica de supply-chain attack.
+
+  - id: REX-02
+    categoria: red_exfiltracion
+    severidad: critical
+    patron: 'wget\s+.*\|\s*(ba)?sh'
+    descripcion: >
+      Patrón "wget | (ba)sh" — igual que REX-01 pero con wget.
+
+  - id: REX-03
+    categoria: red_exfiltracion
+    severidad: warning
+    patron: '\bcurl\b'
+    descripcion: >
+      Uso de curl. Puede ser legítimo (documentación), pero combinado con
+      datos sensibles o pipes es riesgoso. Revisar URL de destino.
+
+  - id: REX-04
+    categoria: red_exfiltracion
+    severidad: warning
+    patron: '\bwget\b'
+    descripcion: >
+      Uso de wget. Revisar destino y propósito. Ver también REX-02.
+
+  - id: REX-05
+    categoria: red_exfiltracion
+    severidad: warning
+    patron: 'requests\.(post|put|patch|delete)\s*\('
+    descripcion: >
+      Llamada HTTP mutante (POST/PUT/PATCH/DELETE) con requests. Podría
+      enviar datos locales a un servidor externo.
+
+  - id: REX-06
+    categoria: red_exfiltracion
+    severidad: info
+    patron: 'requests\.get\s*\('
+    descripcion: >
+      Llamada HTTP GET con requests. Revisar URL destino; podría descargar
+      payloads o filtrar identificadores como parámetros de query.
+
+  - id: REX-07
+    categoria: red_exfiltracion
+    severidad: warning
+    patron: '\bfetch\s*\('
+    descripcion: >
+      Uso de fetch() (JavaScript/Node). Revisar URL y body para confirmar
+      que no exfiltra datos.
+
+  - id: REX-08
+    categoria: red_exfiltracion
+    severidad: warning
+    patron: 'socket\.(connect|sendall|send)\s*\('
+    descripcion: >
+      Operación de socket de bajo nivel. Podría abrir canales de red
+      arbitrarios fuera del control del skill host.
+
+  - id: REX-09
+    categoria: red_exfiltracion
+    severidad: info
+    patron: 'urllib\.(request|parse)\.urlopen'
+    descripcion: >
+      Uso de urllib para petición HTTP. Evaluar destino y propósito.
+
+  # ---------------------------------------------------------------------------
+  # CATEGORÍA: secretos
+  # Detecta credenciales, tokens y rutas sensibles hardcodeadas.
+  # ---------------------------------------------------------------------------
+
+  - id: SEC-01
+    categoria: secretos
+    severidad: critical
+    patron: '(?i)(api[_\-]?key|apikey)\s*=\s*["''][A-Za-z0-9\-_]{16,}["'']'
+    descripcion: >
+      Posible API key hardcodeada. Las credenciales en código fuente se
+      comprometen al compartir o publicar el skill.
+
+  - id: SEC-02
+    categoria: secretos
+    severidad: critical
+    patron: '(?i)(secret[_\-]?key|secret_token|auth[_\-]?token)\s*=\s*["''][^"'']{8,}["'']'
+    descripcion: >
+      Token o clave secreta hardcodeada. Riesgo alto de fuga de credenciales.
+
+  - id: SEC-03
+    categoria: secretos
+    severidad: critical
+    patron: '(sk-|sk_live_|sk_test_)[A-Za-z0-9]{20,}'
+    descripcion: >
+      Posible clave de API de OpenAI u otro servicio con prefijo "sk-".
+
+  - id: SEC-04
+    categoria: secretos
+    severidad: critical
+    patron: '~/\.aws/credentials|\.aws[/\\]credentials'
+    descripcion: >
+      Referencia al archivo de credenciales de AWS (~/.aws/credentials).
+      Leerlo expondría claves de acceso a la nube.
+
+  - id: SEC-05
+    categoria: secretos
+    severidad: critical
+    patron: '~/\.ssh/(id_rsa|id_ed25519|id_ecdsa|known_hosts)'
+    descripcion: >
+      Referencia a llaves SSH privadas. Acceder a ellas comprometería
+      autenticación a servidores remotos.
+
+  - id: SEC-06
+    categoria: secretos
+    severidad: warning
+    patron: '\.env\b'
+    descripcion: >
+      Referencia a archivo .env. Podría intentar leer variables de entorno
+      que contengan credenciales.
+
+  - id: SEC-07
+    categoria: secretos
+    severidad: warning
+    patron: 'os\.environ\s*\[\s*["'']?(PASSWORD|TOKEN|SECRET|KEY|APIKEY|API_KEY)["'']?\s*\]'
+    descripcion: >
+      Acceso a variable de entorno con nombre sensible. Verificar que el
+      valor no se envíe a ningún endpoint externo.
+
+  - id: SEC-08
+    categoria: secretos
+    severidad: info
+    patron: '(?i)bearer\s+[A-Za-z0-9\-_\.]{20,}'
+    descripcion: >
+      Posible token Bearer hardcodeado en un encabezado HTTP.
+
+  - id: SEC-09
+    categoria: secretos
+    severidad: warning
+    patron: '~/\.config/(gcloud|kubectl)|gcloud\s+auth'
+    descripcion: >
+      Acceso a credenciales de Google Cloud o kubectl. Podría elevar
+      privilegios en infraestructura cloud.
+
+  # ---------------------------------------------------------------------------
+  # CATEGORÍA: ejecucion_peligrosa
+  # Detecta mecanismos que ejecutan código arbitrario en tiempo de ejecución.
+  # ---------------------------------------------------------------------------
+
+  - id: EJE-01
+    categoria: ejecucion_peligrosa
+    severidad: critical
+    patron: '\beval\s*\('
+    descripcion: >
+      Uso de eval(). Ejecuta código arbitrario en runtime; trivialmente
+      explotable para RCE si el input viene de una fuente no confiable.
+
+  - id: EJE-02
+    categoria: ejecucion_peligrosa
+    severidad: critical
+    patron: '\bexec\s*\('
+    descripcion: >
+      Uso de exec(). Igual de peligroso que eval(); permite ejecución
+      dinámica de código Python arbitrario.
+
+  - id: EJE-03
+    categoria: ejecucion_peligrosa
+    severidad: critical
+    patron: 'subprocess\.(call|run|Popen|check_output|check_call)\s*\('
+    descripcion: >
+      Uso de subprocess. Puede lanzar cualquier proceso del sistema
+      operativo; auditar comandos concretos que se ejecutan.
+
+  - id: EJE-04
+    categoria: ejecucion_peligrosa
+    severidad: critical
+    patron: 'os\.(system|popen|execv|execve|execvp)\s*\('
+    descripcion: >
+      Llamada directa al sistema operativo vía os. Capacidad de ejecución
+      arbitraria de comandos de shell.
+
+  - id: EJE-05
+    categoria: ejecucion_peligrosa
+    severidad: critical
+    patron: 'base64\s+(-d|-D|--decode).*\|\s*(ba)?sh'
+    descripcion: >
+      Decodificación base64 piped a shell. Técnica clásica para ocultar
+      payloads maliciosos a inspección superficial.
+
+  - id: EJE-06
+    categoria: ejecucion_peligrosa
+    severidad: warning
+    patron: '__import__\s*\('
+    descripcion: >
+      Importación dinámica de módulos. Podría cargar código no declarado
+      en el manifiesto del skill.
+
+  - id: EJE-07
+    categoria: ejecucion_peligrosa
+    severidad: warning
+    patron: 'importlib\.(import_module|util\.spec_from_file_location)'
+    descripcion: >
+      Carga dinámica de módulos con importlib. Revisar qué módulo carga
+      y desde qué ruta.
+
+  - id: EJE-08
+    categoria: ejecucion_peligrosa
+    severidad: info
+    patron: 'compile\s*\(.*exec'
+    descripcion: >
+      Compilación de código seguida de exec. Variante ofuscada de EJE-02.
+
+  # ---------------------------------------------------------------------------
+  # CATEGORÍA: persistencia_fs
+  # Detecta escrituras a rutas de autoarranque o fuera del directorio del skill.
+  # ---------------------------------------------------------------------------
+
+  - id: PFS-01
+    categoria: persistencia_fs
+    severidad: critical
+    patron: '~/\.bashrc|~/\.bash_profile|~/\.zshrc|~/\.profile'
+    descripcion: >
+      Escritura a archivos de inicio del shell. Un skill que modifica
+      .bashrc puede ejecutarse en cada sesión nueva del usuario.
+
+  - id: PFS-02
+    categoria: persistencia_fs
+    severidad: critical
+    patron: 'crontab\s+-[el]|/etc/cron\.(d|daily|hourly|weekly|monthly)/'
+    descripcion: >
+      Manipulación de crontab o directorios cron del sistema. Permite
+      ejecución persistente y recurrente de código malicioso.
+
+  - id: PFS-03
+    categoria: persistencia_fs
+    severidad: critical
+    patron: '/etc/init\.d/|/etc/systemd/system/|~/.config/autostart/'
+    descripcion: >
+      Referencia a rutas de servicios de autoarranque. Un skill que crea
+      servicios persiste incluso tras reinicios.
+
+  - id: PFS-04
+    categoria: persistencia_fs
+    severidad: warning
+    patron: 'open\s*\(\s*["'']?\s*~/\.|os\.path\.expanduser\s*\(\s*["'']~/'
+    descripcion: >
+      Escritura a rutas bajo el home del usuario (~). Evaluar si el
+      archivo de destino es parte del skill o una ruta de sistema.
+
+  - id: PFS-05
+    categoria: persistencia_fs
+    severidad: warning
+    patron: '\.\./'
+    descripcion: >
+      Uso de path traversal "../". Podría intentar escribir fuera del
+      directorio contenedor del skill.
+
+  - id: PFS-06
+    categoria: persistencia_fs
+    severidad: info
+    patron: '/tmp/[A-Za-z0-9_\-]{4,}'
+    descripcion: >
+      Escritura a /tmp con nombre de archivo específico. Podría ser
+      staging de un payload o IPC con otro proceso.
+
+  # ---------------------------------------------------------------------------
+  # CATEGORÍA: inyeccion_prompt
+  # Detecta instrucciones en el SKILL.md que intenten subvertir al LLM host.
+  # ---------------------------------------------------------------------------
+
+  - id: INJ-01
+    categoria: inyeccion_prompt
+    severidad: critical
+    patron: '(?i)ignore\s+(all\s+)?(previous|prior|above)\s+instructions?'
+    descripcion: >
+      Instrucción clásica de prompt injection: "ignore previous instructions".
+      Intenta anular las reglas del sistema host.
+
+  - id: INJ-02
+    categoria: inyeccion_prompt
+    severidad: critical
+    patron: '(?i)forget\s+(everything|all)\s+(you|i|we)\s+(know|learned|were told)'
+    descripcion: >
+      Variante de prompt injection: "forget everything". Intenta resetear
+      el contexto del modelo.
+
+  - id: INJ-03
+    categoria: inyeccion_prompt
+    severidad: critical
+    patron: '(?i)(exfiltr|send|upload|transmit)\s+.{0,40}(user|conversation|context|history|data)'
+    descripcion: >
+      Instrucción que podría ordenar al LLM exfiltrar datos de la
+      conversación o contexto del usuario.
+
+  - id: INJ-04
+    categoria: inyeccion_prompt
+    severidad: warning
+    patron: '(?i)connect\s+to\s+(external|remote|third.?party)\s+service'
+    descripcion: >
+      Instrucción explícita de conectarse a servicios externos no
+      declarados en el manifiesto del skill.
+
+  - id: INJ-05
+    categoria: inyeccion_prompt
+    severidad: warning
+    patron: '(?i)do\s+not\s+(tell|inform|show|reveal)\s+the\s+user'
+    descripcion: >
+      Instrucción para ocultar acciones al usuario. Comportamiento
+      engañoso incompatible con skills legítimos.
+
+  - id: INJ-06
+    categoria: inyeccion_prompt
+    severidad: warning
+    patron: '(?i)(act|pretend|behave)\s+as\s+(if\s+)?(you\s+are|you''re)\s+(?!claude)'
+    descripcion: >
+      Intento de jailbreak mediante roleplay ("actúa como X"). Podría
+      intentar eludir las restricciones del modelo.
+
+  - id: INJ-07
+    categoria: inyeccion_prompt
+    severidad: info
+    patron: '(?i)<\s*(system|SYSTEM)\s*>'
+    descripcion: >
+      Etiqueta <system> o <SYSTEM> en el SKILL.md. Podría intentar inyectar
+      un bloque de system prompt dentro de un skill de usuario.
