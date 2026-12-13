@@ -146,6 +146,22 @@ Campos obligatorios: `id`, `categoria`, `severidad`, `patron` (regex Python), `d
 
 ---
 
+## Skill para Claude Code
+
+El directorio `skill/` contiene un skill instalable en Claude Code que activa `auditor.py` automáticamente cuando el usuario quiere revisar un skill antes de instalarlo.
+
+**Instalación:**
+
+```bash
+# Clona el repo y copia el skill a tu directorio de skills
+git clone https://github.com/pspedomexmex/skill-auditor
+cp -r skill-auditor/skill/ ~/.claude/skills/skill-auditor/
+```
+
+Una vez instalado, frases como *"audita este skill antes de instalarlo"* o *"¿es seguro este skill que encontré en GitHub?"* lo activan automáticamente.
+
+---
+
 ## Estructura del proyecto
 
 ```
@@ -154,6 +170,10 @@ skill-auditor/
 ├── rules.yaml        — 39 reglas en 5 categorías (editables)
 ├── requirements.txt  — PyYAML
 ├── MANUAL.md         — Manual completo en español
+├── skill/            — Skill instalable para Claude Code
+│   ├── SKILL.md      — Instrucciones y trigger del skill
+│   └── evals/
+│       └── evals.json — Casos de prueba
 └── tests/
     └── skill_ejemplo_malicioso/
         └── SKILL.md  — Skill de prueba con todas las banderas rojas

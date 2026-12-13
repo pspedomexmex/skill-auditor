@@ -1,0 +1,23 @@
+{
+  "skill_name": "skill-auditor",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Quiero instalar un skill que encontré en GitHub. Está en ~/Documentos/auditoria/skill/tests/skill_ejemplo_malicioso/ — ¿puedes auditarlo antes de que lo instale?",
+      "expected_output": "El auditor debe detectar múltiples hallazgos CRITICAL en las cinco categorías, listar las URLs externas y emitir veredicto PELIGROSO con recomendación de NO instalar.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Audita el skill que tengo en ~/.claude/skills/centinela-analista/ y dime si es seguro.",
+      "expected_output": "El auditor debe correr sobre un skill real del sistema. Puede tener hallazgos info/warning (menciones a herramientas de hacking son normales en ese skill), pero no debería tener CRITICALs de exfiltración o backdoors. El veredicto debe ser LIMPIO o REVISAR con explicación contextualizada.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "¿Qué hace exactamente el skill-auditor y cuáles son sus limitaciones? No quiero correrlo todavía, solo entender qué puede y qué no puede detectar.",
+      "expected_output": "Respuesta explicativa clara sobre las 5 categorías de reglas, los códigos de salida, y los límites del análisis estático (no detecta ofuscación fuerte, no detecta payloads remotos en runtime, no es sandbox). Sin ejecutar el auditor.",
+      "files": []
+    }
+  ]
+}
